@@ -47,32 +47,21 @@ class ReductionsWindow(Gtk.Window):
         return False
 
     def _build_ui(self) -> None:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        root.set_margin_top(16)
-        root.set_margin_bottom(16)
-        root.set_margin_start(18)
-        root.set_margin_end(18)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_start(22)
+        root.set_margin_end(22)
 
-        # Header
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        tbox.set_hexpand(True)
+        # Header (title + stats only)
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         title = Gtk.Label(label="Réductions du Réseau de Petri (6 Techniques)", xalign=0.0)
         title.add_css_class("title-3")
         self._stats_lbl = Gtk.Label(xalign=0.0)
         self._stats_lbl.add_css_class("dim-label")
         tbox.append(title)
         tbox.append(self._stats_lbl)
-        header.append(tbox)
-
-        reset_btn = Gtk.Button(label="Réinitialiser")
-        reset_btn.connect("clicked", lambda _b: self._reset())
-        reduce_all_btn = Gtk.Button(label="Tout Réduire (Point Fixe)")
-        reduce_all_btn.add_css_class("suggested-action")
-        reduce_all_btn.connect("clicked", lambda _b: self._reduce_all())
-        header.append(reset_btn)
-        header.append(reduce_all_btn)
-        root.append(header)
+        root.append(tbox)
 
         # Split view: 6 reduction rules on left, step log on right
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -81,25 +70,28 @@ class ReductionsWindow(Gtk.Window):
 
         left_scroll = Gtk.ScrolledWindow()
         self._rules_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self._rules_box.set_margin_end(8)
+        self._rules_box.set_margin_end(10)
         left_scroll.set_child(self._rules_box)
         paned.set_start_child(left_scroll)
 
         right_scroll = Gtk.ScrolledWindow()
         self._log_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self._log_box.set_margin_start(10)
+        self._log_box.set_margin_start(12)
         right_scroll.set_child(self._log_box)
         paned.set_end_child(right_scroll)
 
         root.append(paned)
 
-        # Footer
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        # Lower right corner: Réinitialiser & Tout Réduire (auto-applies to graph)
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         footer.set_halign(Gtk.Align.END)
-        apply_btn = Gtk.Button(label="Appliquer le réseau réduit au Graphe")
-        apply_btn.add_css_class("suggested-action")
-        apply_btn.connect("clicked", self._handle_apply_to_canvas)
-        footer.append(apply_btn)
+        reset_btn = Gtk.Button(label="Réinitialiser")
+        reset_btn.connect("clicked", lambda _b: self._reset())
+        reduce_all_btn = Gtk.Button(label="Tout Réduire (Point Fixe)")
+        reduce_all_btn.add_css_class("suggested-action")
+        reduce_all_btn.connect("clicked", lambda _b: self._reduce_all())
+        footer.append(reset_btn)
+        footer.append(reduce_all_btn)
         root.append(footer)
 
         self.set_child(root)
@@ -114,7 +106,6 @@ class ReductionsWindow(Gtk.Window):
             f"{len(self._working_net.arcs)}A ({cur_rg.state_count} états)"
         )
 
-        # Clear rules box
         self._clear_box(self._rules_box)
         for reducer in ALL_REDUCERS:
             candidates = reducer.find_candidates(self._working_net)
@@ -166,7 +157,6 @@ class ReductionsWindow(Gtk.Window):
 
             self._rules_box.append(card)
 
-        # Clear log box
         self._clear_box(self._log_box)
         lhdr = Gtk.Label(label=f"Journal des réductions ({len(self._history)} étapes)", xalign=0.0)
         lhdr.add_css_class("heading")
@@ -208,6 +198,7 @@ class ReductionsWindow(Gtk.Window):
         self._history.append(res)
         if self._on_highlight:
             self._on_highlight(set(), set())
+        self._on_apply_net(self._working_net.clone())
         self._refresh()
 
     def _reduce_all(self) -> None:
@@ -216,6 +207,8 @@ class ReductionsWindow(Gtk.Window):
         self._history.extend(steps)
         if self._on_highlight:
             self._on_highlight(set(), set())
+        if steps:
+            self._on_apply_net(self._working_net.clone())
         self._refresh()
 
     def _reset(self) -> None:
@@ -223,10 +216,5 @@ class ReductionsWindow(Gtk.Window):
         self._history = []
         if self._on_highlight:
             self._on_highlight(set(), set())
-        self._refresh()
-
-    def _handle_apply_to_canvas(self, _btn: Gtk.Button) -> None:
-        if self._on_highlight:
-            self._on_highlight(set(), set())
         self._on_apply_net(self._working_net.clone())
-        self.close()
+        self._refresh()

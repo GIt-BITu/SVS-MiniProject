@@ -9,13 +9,35 @@ import cairo
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from core.model import PetriNet
-from core.reachability import MarkingEdge, MarkingNode, ReachabilityGraph, ReachabilityGraphBuilder
+from core.reachability import MarkingNode, ReachabilityGraph, ReachabilityGraphBuilder
 from core.reductions import ReductionPipeline
-from io_utils.serializer import export_reachability_csv
 from ui.canvas.viewport import ViewportTransform
+
+_SVG_FIT_ICON = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">'
+    b'<path d="M2.5 6.5V2.5H6.5M11.5 2.5H15.5V6.5M15.5 11.5V15.5H11.5M6.5 15.5H2.5V11.5" '
+    b'fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    b"</svg>"
+)
+
+_SVG_DOWNLOAD_ICON = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">'
+    b'<path d="M9 2.5V11.2M9 11.2L5.5 7.7M9 11.2L12.5 7.7M3 14.5H15" '
+    b'fill="none" stroke="#111111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    b"</svg>"
+)
+
+
+def _svg_icon(svg_bytes: bytes, size: int = 18) -> Gtk.Image:
+    tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(svg_bytes))
+    img = Gtk.Image.new_from_paintable(tex)
+    img.set_pixel_size(size)
+    img.set_halign(Gtk.Align.CENTER)
+    img.set_valign(Gtk.Align.CENTER)
+    return img
 
 
 class ReachabilityGraphCanvas(Gtk.DrawingArea):
@@ -68,6 +90,17 @@ class ReachabilityGraphCanvas(Gtk.DrawingArea):
             padding=60,
         )
 
+    def export_svg(self, path: str, width: int = 1200, height: int = 800) -> None:
+        surface = cairo.SVGSurface(path, width, height)
+        cr = cairo.Context(surface)
+        vp = ViewportTransform()
+        if self._graph.nodes:
+            xs = [n.x for n in self._graph.nodes]
+            ys = [n.y for n in self._graph.nodes]
+            vp.fit_bounds(min(xs) - 90, min(ys) - 50, max(xs) + 90, max(ys) + 50, width, height, padding=60)
+        self._render_with_viewport(cr, width, height, vp)
+        surface.finish()
+
     def _begin_pan(self) -> None:
         self._drag_start = (self._vp.pan_x, self._vp.pan_y)
 
@@ -91,6 +124,11 @@ class ReachabilityGraphCanvas(Gtk.DrawingArea):
         return True
 
     def _on_draw(self, _da: Gtk.DrawingArea, cr: cairo.Context, w: int, h: int) -> None:
+        self._render_with_viewport(cr, w, h, self._vp)
+
+    def _render_with_viewport(
+        self, cr: cairo.Context, w: int, h: int, vp: ViewportTransform
+    ) -> None:
         cr.set_source_rgb(1.0, 1.0, 1.0)
         cr.paint()
 
@@ -100,16 +138,16 @@ class ReachabilityGraphCanvas(Gtk.DrawingArea):
             cr.set_font_size(14.0)
             cr.move_to(24, 36)
             cr.show_text("Aucune place dans le réseau.")
+            cr.new_path()
             return
 
         cr.save()
-        cr.translate(w * 0.5 + self._vp.pan_x, h * 0.5 + self._vp.pan_y)
-        cr.scale(self._vp.zoom, self._vp.zoom)
+        cr.translate(w * 0.5 + vp.pan_x, h * 0.5 + vp.pan_y)
+        cr.scale(vp.zoom, vp.zoom)
 
         node_map: Dict[str, MarkingNode] = {n.id: n for n in self._graph.nodes}
         edge_pairs = {(e.source_id, e.target_id) for e in self._graph.edges}
 
-        # Group multi-edges between same pair
         grouped: Dict[Tuple[str, str], list[str]] = {}
         for edge in self._graph.edges:
             grouped.setdefault((edge.source_id, edge.target_id), []).append(edge.transition_name)
@@ -190,7 +228,6 @@ class ReachabilityGraphCanvas(Gtk.DrawingArea):
             lx = 0.25 * sx + 0.5 * ctrl_x + 0.25 * ex
             ly = 0.25 * sy + 0.5 * ctrl_y + 0.25 * ey
 
-        # Arrowhead
         sz = 8.0
         cr.move_to(ex, ey)
         cr.line_to(ex - sz * math.cos(angle - 0.42), ey - sz * math.sin(angle - 0.42))
@@ -198,7 +235,6 @@ class ReachabilityGraphCanvas(Gtk.DrawingArea):
         cr.close_path()
         cr.fill()
 
-        # Edge label pill
         cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         cr.set_font_size(11.0)
         ext = cr.text_extents(label)
@@ -222,7 +258,6 @@ class ReachabilityGraphCanvas(Gtk.DrawingArea):
         y = node.y - h * 0.5
 
         cr.save()
-        # Rounded box
         r = 12.0
         cr.new_sub_path()
         cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
@@ -275,7 +310,7 @@ class ReachabilityWindow(Gtk.Window):
             transient_for=parent,
             modal=False,
         )
-        self.set_default_size(1040, 680)
+        self.set_default_size(1060, 700)
         self._net = net
         self._builder = ReachabilityGraphBuilder()
         self._showing_reduced = False
@@ -286,15 +321,15 @@ class ReachabilityWindow(Gtk.Window):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        root.set_margin_top(14)
-        root.set_margin_bottom(14)
-        root.set_margin_start(16)
-        root.set_margin_end(16)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_start(22)
+        root.set_margin_end(22)
 
-        # Header & metrics
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        # Header with title on left and Download SVG button on right next to title
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         title_box.set_hexpand(True)
         title = Gtk.Label(label="Graphe des Marquages Accessibles (depuis M0)", xalign=0.0)
         title.add_css_class("title-3")
@@ -304,42 +339,73 @@ class ReachabilityWindow(Gtk.Window):
         title_box.append(self._places_lbl)
         top.append(title_box)
 
-        self._compare_btn = Gtk.ToggleButton(label="Voir modèle réduit")
-        self._compare_btn.connect("toggled", self._on_toggle_reduced)
-        top.append(self._compare_btn)
-
-        fit_btn = Gtk.Button(label="Ajuster")
-        fit_btn.connect("clicked", lambda _b: (self._canvas.fit_graph(), self._canvas.queue_draw()))
-        top.append(fit_btn)
-
-        export_btn = Gtk.Button(label="Exporter CSV")
-        export_btn.connect("clicked", self._on_export_csv)
-        top.append(export_btn)
+        download_svg_btn = Gtk.Button()
+        download_svg_btn.add_css_class("icon-action-btn")
+        download_svg_btn.set_valign(Gtk.Align.CENTER)
+        download_svg_btn.set_tooltip_text("Télécharger le graphe en SVG")
+        dl_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        dl_content.append(_svg_icon(_SVG_DOWNLOAD_ICON, 16))
+        dl_content.append(Gtk.Label(label="SVG"))
+        download_svg_btn.set_child(dl_content)
+        download_svg_btn.connect("clicked", self._on_export_svg)
+        top.append(download_svg_btn)
         root.append(top)
 
         self._badges_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         root.append(self._badges_box)
 
-        # Split pane: Graph canvas + State/Edge list
+        # Split pane: Thick black bordered Graph view (with bottom-right fit icon) + State/Edge list
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_vexpand(True)
-        paned.set_position(680)
+        paned.set_position(690)
 
-        frame = Gtk.Frame()
+        graph_frame = Gtk.Box()
+        graph_frame.add_css_class("graph-border-frame")
+        graph_frame.set_overflow(Gtk.Overflow.HIDDEN)
+        graph_frame.set_margin_end(12)
+
+        graph_overlay = Gtk.Overlay()
+        graph_overlay.set_hexpand(True)
+        graph_overlay.set_vexpand(True)
         self._canvas = ReachabilityGraphCanvas(self._current_graph)
-        frame.set_child(self._canvas)
-        paned.set_start_child(frame)
+        graph_overlay.set_child(self._canvas)
+
+        fit_icon_btn = Gtk.Button()
+        fit_icon_btn.add_css_class("graph-overlay-icon-btn")
+        fit_icon_btn.set_halign(Gtk.Align.END)
+        fit_icon_btn.set_valign(Gtk.Align.END)
+        fit_icon_btn.set_margin_end(14)
+        fit_icon_btn.set_margin_bottom(14)
+        fit_icon_btn.set_tooltip_text("Ajuster la vue")
+        fit_icon_btn.set_child(_svg_icon(_SVG_FIT_ICON, 17))
+        fit_icon_btn.connect(
+            "clicked", lambda _b: (self._canvas.fit_graph(), self._canvas.queue_draw())
+        )
+        graph_overlay.add_overlay(fit_icon_btn)
+
+        graph_frame.append(graph_overlay)
+        paned.set_start_child(graph_frame)
 
         right_scroll = Gtk.ScrolledWindow()
+        right_scroll.set_margin_start(6)
         self._list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self._list_box.set_margin_top(10)
-        self._list_box.set_margin_bottom(10)
-        self._list_box.set_margin_start(10)
-        self._list_box.set_margin_end(10)
+        self._list_box.set_margin_top(12)
+        self._list_box.set_margin_bottom(12)
+        self._list_box.set_margin_start(14)
+        self._list_box.set_margin_end(14)
         right_scroll.set_child(self._list_box)
         paned.set_end_child(right_scroll)
 
         root.append(paned)
+
+        # Bottom-right toggle button: Voir modèle réduit <-> Voir modèle original
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        footer.set_halign(Gtk.Align.END)
+        self._compare_btn = Gtk.ToggleButton(label="Voir modèle réduit")
+        self._compare_btn.connect("toggled", self._on_toggle_reduced)
+        footer.append(self._compare_btn)
+        root.append(footer)
+
         self.set_child(root)
         self._refresh_view()
 
@@ -348,6 +414,7 @@ class ReachabilityWindow(Gtk.Window):
 
     def _on_toggle_reduced(self, btn: Gtk.ToggleButton) -> None:
         self._showing_reduced = btn.get_active()
+        btn.set_label("Voir modèle original" if self._showing_reduced else "Voir modèle réduit")
         self._canvas.set_graph(self._active_graph())
         self._refresh_view()
 
@@ -363,7 +430,6 @@ class ReachabilityWindow(Gtk.Window):
             f"Comparaison : {orig.state_count} états avant réduction → {red.state_count} états après"
         )
 
-        # Refresh badges
         child = self._badges_box.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -381,7 +447,6 @@ class ReachabilityWindow(Gtk.Window):
         else:
             self._add_badge("Réseau Borné (Graphe complet)", "badge-muted")
 
-        # Refresh list
         child = self._list_box.get_first_child()
         while child is not None:
             nxt = child.get_next_sibling()
@@ -410,7 +475,7 @@ class ReachabilityWindow(Gtk.Window):
 
         e_hdr = Gtk.Label(label="Arcs de Franchissement", xalign=0.0)
         e_hdr.add_css_class("heading")
-        e_hdr.set_margin_top(10)
+        e_hdr.set_margin_top(12)
         self._list_box.append(e_hdr)
 
         for edge in g.edges:
@@ -425,15 +490,15 @@ class ReachabilityWindow(Gtk.Window):
         lbl.add_css_class(css_class)
         self._badges_box.append(lbl)
 
-    def _on_export_csv(self, _btn: Gtk.Button) -> None:
-        dialog = Gtk.FileDialog(title="Exporter le graphe des marquages (CSV)")
-        dialog.set_initial_name("reachability_graph.csv")
+    def _on_export_svg(self, _btn: Gtk.Button) -> None:
+        dialog = Gtk.FileDialog(title="Télécharger le graphe des marquages (SVG)")
+        dialog.set_initial_name("reachability_graph.svg")
         dialog.save(self, None, self._on_export_done)
 
     def _on_export_done(self, dialog: Gtk.FileDialog, res: Gio.AsyncResult) -> None:
         try:
             gfile = dialog.save_finish(res)
             if gfile and gfile.get_path():
-                export_reachability_csv(self._active_graph(), gfile.get_path())
+                self._canvas.export_svg(gfile.get_path())
         except Exception:
             pass

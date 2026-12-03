@@ -69,13 +69,12 @@ window, .app-window {
     border-color: #CCCCCC;
 }
 
-/* Pure black dock centered at the lower bottom (exact 56px total height) */
+/* Pure black dock centered at the lower bottom (exact 56px total height, flat no shadow) */
 .black-dock {
     background-color: #000000;
     border-radius: 999px;
     padding: 8px 12px;
     min-height: 56px;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.14);
 }
 
 .dock-tooltip-pill {
@@ -174,7 +173,7 @@ window, .app-window {
     background-color: #EAEAEA;
 }
 
-/* Bottom-left Utilities toggle button & Bottom-right Undo/Redo pill — exact 56px height matching .black-dock */
+/* Bottom-left Utilities toggle button & Bottom-right Undo/Redo pill — flat no shadow */
 button.utilities-btn,
 togglebutton.utilities-btn {
     background-color: #000000;
@@ -185,7 +184,6 @@ togglebutton.utilities-btn {
     min-height: 56px;
     font-size: 13px;
     font-weight: 600;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 button.utilities-btn:hover,
@@ -199,7 +197,41 @@ togglebutton.utilities-btn:checked {
     border-radius: 999px;
     padding: 5px 8px;
     min-height: 48px;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.graph-border-frame {
+    border: 2.5px solid #000000;
+    border-radius: 14px;
+    background-color: #FFFFFF;
+}
+
+.graph-overlay-icon-btn {
+    background-color: #000000;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 10px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+}
+
+.graph-overlay-icon-btn:hover {
+    background-color: #222222;
+}
+
+.icon-action-btn {
+    background-color: #F4F4F4;
+    color: #111111;
+    border: 1px solid #DCDCDC;
+    border-radius: 10px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 10px;
+}
+
+.icon-action-btn:hover {
+    background-color: #E9E9E9;
+    border-color: #BDBDBD;
 }
 
 .undo-redo-btn {
