@@ -1,0 +1,5 @@
+# Python dependencies for SVS Petri Net Reduction & Analysis
+# Core engine (core/, pnet/, io_utils/) uses only the Python standard library.
+# UI layer (ui/) uses GTK4 + Libadwaita + Cairo via PyGObject and pycairo.
+PyGObject>=3.50.0
+pycairo>=1.26.0
